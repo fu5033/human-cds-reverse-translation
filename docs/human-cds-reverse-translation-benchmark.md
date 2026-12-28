@@ -1,62 +1,60 @@
-# 人类天然 CDS 逆翻译：基于 BiLSTM 与四头自注意力的四模型基准评估
+# Human Native-CDS Reverse Translation: A Four-Model Benchmark of BiLSTM with Four-Head Self-Attention
 
-*Human Native-CDS Reverse Translation: A Benchmark of BiLSTM with Four-Head Self-Attention*
+## Abstract
 
-## 摘要
+The same protein can be encoded by many synonymous codon sequences. This study asks: **given only an amino-acid sequence, how much of the natural codon information in a human reference coding sequence (CDS) can a model recover?** We evaluate a BiLSTM + four-head self-attention model on a fixed historical human RefSeq holdout panel and compare it with CodonTransformer, human-adapted ReverTra, and GEMORNA. The evaluation contains **1,931 genes, 4,755 CDSs, and 2,812,139 non-terminal codon sites**.
 
-同一条蛋白质可以由多种同义密码子序列编码。本研究考察：**只给定氨基酸序列，模型能在多大程度上恢复人类参考编码序列（CDS）中的天然密码子信息？** 我们在锁定的人类 RefSeq 历史留出集上评估 BiLSTM + 四头自注意力模型，并与 CodonTransformer、人类适配的 ReverTra 和 GEMORNA 比较。测试包含 **1,931 个基因、4,755 条 CDS 和 2,812,139 个非终止密码子位点**。
+Under the main protocol, which does not provide a natural codon prefix, our model achieves **55.2426% reverse-translation micro-accuracy, 0.021079 bit weighted Jensen–Shannon divergence (JSD), and 0.983655 nat/site deployment negative log-likelihood (NLL)**. It is better on all three metrics than the three comparator configurations under this protocol. Relative to the strongest external comparator for each metric, accuracy is higher by **6.6550 percentage points**, JSD is lower by **0.041352 bit**, and deployment NLL is lower by **0.268964 nat/site**. Ablations show that matching protein fragments in the training data provide most of the accuracy and probabilistic gains. These results do not establish the same advantage on unfamiliar homologous families, and they do not evaluate expression efficiency, antigen presentation, or immunogenicity.
 
-在不提供天然前序密码子的主协议下，本模型达到 **55.2426% 的逆翻译微准确率、0.021079 bit 的加权 Jensen–Shannon 散度（JSD）和 0.983655 nat/位点的部署负对数似然（NLL）**，三项均优于该协议下的三个对照。相对于每项最强的外部对照，准确率高 **6.6550 个百分点**，JSD 低 **0.041352 bit**，部署 NLL 低 **0.268964 nat/位点**。消融表明，训练集中有匹配的蛋白片段贡献了主要的准确率和概率收益；这些结果不证明模型在陌生同源家族上具有同等优势，也不评价表达效率、抗原呈递或免疫原性。
+## 1. Data and Splits
 
-## 1. 数据与拆分
+We used the fixed NCBI RefSeq human GRCh38.p14 annotation release [1], `GCF_000001405.40-RS_2023_03`, specifically `GCF_000001405.40_GRCh38.p14_cds_from_genomic.fna.gz`. We retained CDSs corresponding to `NP_` proteins with a GeneID on primary nuclear chromosomes, used the standard genetic code (table 1), and required complete annotations that start with ATG and contain a terminal stop codon. We excluded internal stops, ambiguous bases, non-standard translations, partial CDSs, and records shorter than 19 triplets including the terminal triplet. Terminal stop codons and padding are excluded from evaluation.
 
-使用 NCBI RefSeq 人类 GRCh38.p14 固定注释版本 [1] `GCF_000001405.40-RS_2023_03` 的 `GCF_000001405.40_GRCh38.p14_cds_from_genomic.fna.gz`。仅纳入主核染色体上有 GeneID 的 `NP_` 蛋白对应 CDS，采用标准遗传密码表 1，要求完整注释、以 ATG 开始并有末端终止密码子。排除内部终止、歧义碱基、非标准翻译、部分 CDS 及短于 19 个三联体（含终止）的记录。末端终止密码子和 padding 不计入评测。
+Identical CDSs within a gene were deduplicated after removing the terminal stop codon. If different genes shared an identical non-terminal CDS, they were assigned to the same connected component before splitting so that the same CDS could not cross split boundaries. The outer split contains approximately **90% development data and 10% holdout data**; the development pool was further divided into `fit` and `dev`. Split seeds are `2026` and `2027`, and all four models use exactly the same `held_out` panel.
 
-同一基因的相同 CDS（不含末端终止密码子）去重。若不同基因共享完全相同的非终止 CDS，则将它们划入同一连通组，再按组拆分，避免相同 CDS 跨集合。外层按基因数约 **90% 开发、10% 留出**；开发池内再划分 `fit` 和 `dev`。拆分随机种子分别为 `2026`、`2027`，四个模型共用完全相同的 `held_out`。
-
-| 集合 | 基因数 | CDS 数 | 非终止密码子位点 | 本模型用途 |
+| Set | Genes | CDSs | Non-terminal codon sites | Use for our model |
 |---|---:|---:|---:|---|
-| `fit` | 15,638 | 40,823 | 24,556,825 | 更新权重；构建蛋白片段统计与同义密码子参考频率 |
-| `dev` | 1,737 | 4,367 | 2,525,047 | 选轮次、校准概率、选择硬判决；不并入本模型的权重训练或片段统计 |
-| `held_out` | 1,931 | 4,755 | 2,812,139 | 冻结配置后的历史基准评估 |
+| `fit` | 15,638 | 40,823 | 24,556,825 | Update weights; build protein-fragment statistics and synonymous-codon reference frequencies |
+| `dev` | 1,737 | 4,367 | 2,525,047 | Select epochs, calibrate probabilities, and select hard decisions; not included in our weight training or fragment statistics |
+| `held_out` | 1,931 | 4,755 | 2,812,139 | Historical benchmark evaluation after the configuration is frozen |
 
-`held_out` 在项目此前的实验中已被查看，不是新的盲测集。本次评测未用它选择最终配置，但拆分没有隔离近同源家族，也未排除外部公开权重的预训练暴露。
+The `held_out` panel had already been inspected in earlier project experiments and is not a newly sealed blind test set. It was not used to select the final configuration in this evaluation, but the split did not isolate close homologous families or exclude possible pretraining exposure of public external weights.
 
-## 2. 本模型与评测协议
+## 2. Our Model and Evaluation Protocol
 
-### 本模型
+### Our model
 
-1. **神经基座。** 两层 BiLSTM（每方向隐藏宽度 48）与四头局部自注意力。双向循环按每 128 个位点分块，局部注意力可跨块，半径为 32 个位点。输入为氨基酸序列，以及从中计算的全长与局部氨基酸组成（局部半径 16、96）和相对/端点位置特征。按同义密码子约束归一化，以逐位交叉熵训练。两个种子 `2026`、`2027` 各训练 8 轮，每个基座有 222,365 个参数，分别以第 6、8 轮的最低 `dev` NLL 权重进行等权**概率**集成。
-2. **概率校准与片段统计。** 在 `fit` 中统计蛋白片段中心位置的天然同义密码子，每个基因对同一片段与同一密码子最多贡献一次计数。优先匹配连续 13 位，其次连续 9 位；若均未命中，尝试在 13 位窗口内省略一对对称侧翼位点，保留中心在内的 11 位，对命中的模式取分布均值。对集成概率做温度缩放后，与片段经验分布线性混合；无匹配时只用温度缩放后的集成概率。`dev` 的 871 个校准基因上冻结温度 **1.05**，连续 13 位与其余命中的混合权重分别为 **0.50** 与 **0.25**。
-3. **硬判决。** 用 `fit` 的同义频率作为目标，在上述校准基因上估计每个同义密码子的加性偏置。用另外 866 个 `dev` 基因，在微准确率下降不超过 **0.30 个百分点**的条件下选择 JSD 最低的偏置强度，最终为 **0.30**。硬标签是加偏置后的分数最大项；偏置不改变概率向量，也不使用 `held_out` 的天然频率。
+1. **Neural backbone.** Two BiLSTM layers, with hidden width 48 per direction, are followed by four-head local self-attention. The bidirectional recurrent pass processes chunks of 128 sites; local attention can cross chunk boundaries with a radius of 32 sites. Inputs include the amino-acid sequence, full-length and local amino-acid composition features with local radii 16 and 96, and relative/end-point positional features. Probabilities are normalized over synonymous codons and trained with per-site cross-entropy. Seeds `2026` and `2027` are each trained for 8 epochs. Each backbone has 222,365 parameters, and the two models are combined as an equal-weight **probability** ensemble using the lowest-`dev`-NLL checkpoints from epochs 6 and 8, respectively.
+2. **Probability calibration and fragment statistics.** In `fit`, we count natural synonymous codons at the center positions of protein fragments; each gene contributes at most one count for a given fragment and codon. We first match contiguous 13-site patterns and then contiguous 9-site patterns. If neither matches, we try omitting one symmetric pair of flanking sites within a 13-site window and retain the center-containing 11-site pattern. Distributions are averaged over matched patterns. The ensemble probabilities are temperature-scaled and linearly mixed with the empirical fragment distribution; when no fragment matches, only the temperature-scaled ensemble probability is used. On 871 `dev` calibration genes, the frozen temperature is **1.05**, and the mixture weights for contiguous 13-site matches and the other matched patterns are **0.50** and **0.25**, respectively.
+3. **Hard decisions.** Using `fit` synonymous frequencies as the target, we estimate an additive bias for each synonymous codon on the calibration genes. On the other 866 `dev` genes, we select the bias strength with the lowest JSD subject to a micro-accuracy loss of no more than **0.30 percentage points**; the final strength is **0.30**. The hard label is the maximum-scoring codon after adding the bias. The bias does not change the probability vector and does not use natural frequencies from `held_out`.
 
-本模型推理只需氨基酸序列与冻结的训练侧统计，不输入测试基因 ID、基因组坐标或天然密码子前缀。架构见[序列模型](../cds_audit/sequence_model.py)，训练入口见[训练模块](../cds_audit/__main__.py)，超参见[训练配置](../configs/v3-protein-context.yaml)，评分实现见[冻结评估器](../cds_audit/v3_eval.py)。
+Inference for our model requires only the amino-acid sequence and frozen training-side statistics. It does not use a test GeneID, genomic coordinates, or a natural codon prefix. See the [sequence model](../cds_audit/sequence_model.py), [training module](../cds_audit/__main__.py), [training configuration](../configs/v3-protein-context.yaml), and [frozen evaluator](../cds_audit/v3_eval.py).
 
-### 外部对照与统一约束
+### External comparators and common constraints
 
-| 对照 | 使用的权重与宿主条件 | 主评测中的硬输出与概率 |
+| Comparator | Weights and host conditions | Hard output and probability used in the main evaluation |
 |---|---|---|
-| CodonTransformer [2] | 发布权重 `adibvafa/CodonTransformer`；`Homo sapiens` 条件；未针对本开发池微调 | 同时遮蔽所有待预测密码子，直接产生逐位分布并取最大项 |
-| ReverTra [3] | 官方 75 位点权重 `mask-rexpr-75w-1ft` 初始化，新增 `<H_sapiens>` 条件；用 `fit` 训练、`dev` 选定 8 轮，随后在 `fit+dev` 重训 8 轮 | 非重叠 75 位点窗口，独立贪心（greedy）解码；沿保存的自身前缀重算逐位概率 |
-| GEMORNA [4] | 发布的 CDS 权重 `gemorna_cds.pt`；无显式宿主 token；未针对本开发池微调 | 非重叠分块，每块最多 185 位点，共 17,583 块；执行同义约束的独立贪心解码，并沿其自身前缀评分；**不是官方原生采样策略** |
+| CodonTransformer [2] | Released weights `adibvafa/CodonTransformer`; `Homo sapiens` condition; no fine-tuning on this development pool | All codons to be predicted are masked simultaneously; per-site distributions are produced directly and decoded by taking the maximum |
+| ReverTra [3] | Official 75-site weights `mask-rexpr-75w-1ft` used for initialization, with an added `<H_sapiens>` condition; trained on `fit`, selected for 8 epochs on `dev`, and then retrained for 8 epochs on `fit+dev` | Non-overlapping 75-site windows, independently greedy-decoded; per-site probabilities are recomputed along the stored self-generated prefix |
+| GEMORNA [4] | Released CDS weights `gemorna_cds.pt`; no explicit host token; no fine-tuning on this development pool | Non-overlapping chunks of at most 185 sites, 17,583 chunks in total; synonymous-constrained independent greedy decoding, scored along the model's own prefix; **not the official native sampling strategy** |
 
-评测器对齐样本顺序、GeneID、参考 CDS 哈希、长度及位点偏移。四者均在输入氨基酸的同义候选内打分，硬输出均满足 **100% 翻译一致率**；这只验证编码的氨基酸序列相同，不代表恢复了天然 CDS。ReverTra 重放 96 个天然前缀窗口以核验缓存概率口径，换成自身前缀后，逐位最大项与其保存的独立解码结果完全一致。GEMORNA 在三个不同长度片段上核验了缓存单步 logits 与未缓存因果前向的一致性。
+The evaluator aligns sample order, GeneID, reference-CDS hash, length, and site offsets. All four systems score only the synonymous candidates for the input amino acid, and all hard outputs have **100% translation consistency**. This verifies only that the predicted codons encode the same amino-acid sequence; it does not show that the natural CDS was recovered. We replayed 96 ReverTra windows with natural prefixes to verify the cached probability convention; after replacing those prefixes with the model's own prefixes, the per-site argmax outputs exactly match the saved independent-decoding results. For GEMORNA, cached single-step logits were checked against uncached causal forward passes on three different sequence lengths.
 
-## 3. 三项主指标的严格定义
+## 3. Strict Definitions of the Three Primary Metrics
 
-设共有 $N$ 个有效位点；位点 $i$ 的输入为氨基酸 $a_i$，天然密码子为 $y_i$，独立解码硬输出为 $d_i$，同义候选集合为 $S(a_i)$，且模型概率 $p_i$ 在 $S(a_i)$ 内归一化。位点等权，包含 Met、Trp 等只有一个同义候选的位点。
+Let $N$ be the number of valid sites. At site $i$, let the input amino acid be $a_i$, the natural codon be $y_i$, the independently decoded hard output be $d_i$, and the synonymous candidate set be $S(a_i)$. The model probability $p_i$ is normalized within $S(a_i)$. Sites have equal weight, including Met and Trp sites with only one synonymous candidate.
 
-### 逆翻译准确率：硬输出微准确率 ↑
+### Reverse-translation accuracy: hard-output micro-accuracy ↑
 
 $$
 \mathrm{Acc} = \frac{1}{N}\sum_{i=1}^{N}\mathbf{1}[d_i=y_i].
 $$
 
-报告百分比。另一个同义密码子即使翻译正确也不算命中。硬输出带有偏置时，$d_i$ 不必等于 $\arg\max_c p_i(c)$。若不另做分层，不能从该总体分数推断多同义位点或完整 CDS 的恢复率。
+We report the result as a percentage. A different synonymous codon does not count as a hit even when it translates correctly. If the hard output includes a bias, $d_i$ need not equal $\arg\max_c p_i(c)$. Without additional stratification, this overall score cannot be interpreted as the recovery rate for multi-synonymous sites or complete CDSs.
 
-### 分布相似度：按氨基酸位点加权的 JSD ↓
+### Distribution fidelity: amino-acid-site-weighted JSD ↓
 
-设 $N_a$ 为氨基酸 $a$ 的位点数。$P_a(c)$、$Q_a(c)$ 分别是该氨基酸位点上天然密码子与**硬输出**密码子 $c$ 的经验频率，分母均为 $N_a$。令 $M_a=(P_a+Q_a)/2$，则
+Let $N_a$ be the number of sites with amino acid $a$. Let $P_a(c)$ and $Q_a(c)$ be the empirical frequencies of natural and **hard-output** codons $c$ at those sites, with both distributions normalized by $N_a$. Let $M_a=(P_a+Q_a)/2$. Then
 
 $$
 \mathrm{JSD}_{\mathrm{weighted}} =
@@ -65,102 +63,101 @@ $$
 \qquad D_{\mathrm{KL},2}(P\|M)=\sum_{c:P(c)>0}P(c)\log_2\frac{P(c)}{M(c)}.
 $$
 
-单位 bit，范围 $[0,1]$，越低越相似。它比较汇总的一阶同义使用频率，不等于逐位匹配，也不检验密码子对或基因内位置结构。
+The unit is bit, the range is $[0,1]$, and lower values indicate greater similarity. This compares aggregate first-order synonymous-codon usage frequencies. It is not a per-site matching score and does not test codon pairs or within-gene positional structure.
 
-### 概率预测评分：逐位部署 NLL ↓（PPL = exp(NLL)）
+### Probabilistic predictive score: per-site deployment NLL ↓ (`PPL = exp(NLL)`)
 
 $$
 \mathrm{NLL}_{\mathrm{deploy}}=-\frac{1}{N}\sum_{i=1}^{N}\ln p_i(y_i).
 $$
 
-单位 nat/位点，越低表示对天然密码子赋予的概率在对数评分下越好。对本模型和 CodonTransformer，$p_i$ 是直接输出的逐位分布。对自回归模型，$p_i(c)$ 是在**同一窗口内的自身独立 greedy 前缀** $d_{<i}$ 下计算的条件分布。例如，预测窗口内第 10 位时，主协议只让解码器读到自己生成的前 9 个密码子；天然前缀诊断则把它们换成参考 CDS 的前 9 个密码子。两种协议都用参考 CDS 的第 10 位打分，而不是在预测该位时透露答案。
+The unit is nat/site. Lower values mean that the model assigns better log-score probability to the natural codon. For our model and CodonTransformer, $p_i$ is the directly produced per-site distribution. For autoregressive models, $p_i(c)$ is the conditional distribution computed under the model's **own independently greedy prefix** $d_{<i}$ within the same window. For example, when predicting site 10 in a window, the main protocol lets the decoder read only its own first nine generated codons; the natural-prefix diagnostic replaces them with the first nine reference CDS codons. Both protocols score the reference codon at site 10 rather than revealing the answer while predicting that site.
 
-部署 NLL 不对其他可能前缀边缘化，也不等于天然 CDS 在自回归模型下的联合 NLL。主协议统一禁止天然前缀，比较的是四个配置在独立推理时的表现，并未把它们变成相同的概率分解。
+Deployment NLL does not marginalize over other possible prefixes and is not the joint NLL of the natural CDS under an autoregressive model. The main protocol uniformly prohibits natural prefixes and compares the four configurations under independent inference; it does not make their probability factorizations identical.
 
-**辅助诊断（不参与三项主指标排名）：** PPL（困惑度）为 $\exp(\mathrm{NLL})$，与 NLL 排序相同。多分类 Brier 分数为每个位点上 $\sum_{c\in S(a_i)}(p_i(c)-\mathbf{1}[c=y_i])^2$ 的平均，数值越低越好。ECE-10（期望校准误差）将最大概率分入 $[0,1]$ 的 10 个等宽箱，以每箱位点比例加权，汇总箱内平均置信度与概率最大项命中率的绝对差；越低越好。ECE-10 使用概率最大项，不使用硬判决偏置，也不能替代按氨基酸或基因分层的校准分析。
+**Auxiliary diagnostics, not additional primary rankings:** PPL (perplexity) is $\exp(\mathrm{NLL})$ and therefore has the same ranking as NLL. The multiclass Brier score is the mean, over sites, of $\sum_{c\in S(a_i)}(p_i(c)-\mathbf{1}[c=y_i])^2$; lower is better. ECE-10 (expected calibration error) places the maximum probability into 10 equal-width bins over $[0,1]$ and computes the bin-size-weighted absolute difference between mean confidence and the hit rate of the maximum-probability codon in each bin; lower is better. ECE-10 uses the probability argmax, not the hard-decision bias, and cannot replace calibration analyses stratified by amino acid or gene.
 
-**与 PNAS/ReverTra 研究的关系。** Sidi 等人在 PNAS 研究中用天然密码子逐位准确率和 masking-mode PPL 评估预测，并按基因表达水平等特征分析准确率与 PPL，进而讨论可学习的密码子模式与进化的关系 [3]。在自然对数约定下，本报告的 NLL 与 PPL 满足 $\mathrm{PPL}=e^{\mathrm{NLL}}$，因此两者是同一概率评分的不同表示；这不意味着本报告与论文的推理协议、样本聚合方式或数值可直接比较。本报告的自回归模型部署 NLL 沿自身 greedy 前缀计算，而 PNAS 论文展示的是 masking-mode PPL。这里的 NLL/PPL 是“概率预测能力”的可复算评分；它与表达、保守度等生物学特征的关系属于后续验证分析，不是由 NLL 单独构成的进化指标。当前人类基准没有按表达水平、跨物种保守度或直系同源关系分层；训练片段是否匹配也不是进化分层。因此，现有结果支持的是天然 CDS 恢复、同义频率保真度和概率评分表现，尚未验证进化关联或密码子选择机制。
+**Relationship to the PNAS/ReverTra study.** Sidi et al. evaluated prediction with natural-codon accuracy and masking-mode PPL, analyzed accuracy and PPL by gene expression and other features, and used those analyses to discuss the relationship between learnable codon patterns and evolution [3]. Under the natural-log convention, this report's NLL and PPL obey $\mathrm{PPL}=e^{\mathrm{NLL}}$; they are two representations of the same probabilistic score. This does not mean that the inference protocol, sample aggregation, or numerical values are directly comparable with the paper. The autoregressive deployment NLL in this report is computed along the model's own greedy prefix, whereas the PNAS paper reports masking-mode PPL. Here NLL/PPL is a reproducible score for probabilistic predictive ability; its relationship to expression, conservation, and other biological features is a future validation analysis, not an evolutionary metric created by NLL alone. The current human benchmark has no stratification by expression level, cross-species conservation, or orthology, and fragment matching is not an evolutionary stratum. Therefore, the current results support natural-CDS recovery, synonymous-frequency fidelity, and probabilistic scoring performance, but do not yet validate an evolutionary association or a codon-selection mechanism.
 
-## 4. 历史留出集结果
+## 4. Historical Holdout Results
 
-### 主协议：不给天然前缀
+### Main protocol: no natural prefix
 
-| 模型 | 逆翻译微准确率 ↑ | 加权 JSD ↓（bit） | 部署 NLL ↓（nat/位点） |
+| Model | Reverse-translation micro-accuracy ↑ | Weighted JSD ↓ (bit) | Deployment NLL ↓ (nat/site) |
 |---|---:|---:|---:|
-| **BiLSTM + 四头自注意力（本模型）** | **55.2426%** | **0.021079** | **0.983655** |
+| **BiLSTM + four-head self-attention (ours)** | **55.2426%** | **0.021079** | **0.983655** |
 | CodonTransformer | 48.5877% | 0.100754 | 1.306167 |
-| ReverTra（人类适配） | 48.4172% | 0.062431 | 1.252619 |
-| GEMORNA（同义约束独立 greedy） | 43.4885% | 0.079904 | 1.398818 |
+| ReverTra (human-adapted) | 48.4172% | 0.062431 | 1.252619 |
+| GEMORNA (synonymous-constrained independent greedy) | 43.4885% | 0.079904 | 1.398818 |
 
-以上均为本项目在固定面板上的评测结果，非论文原始分数。ReverTra 与 GEMORNA 的部署 NLL 沿自身 greedy 路径计分。未按展示精度舍入的主结果见[机器可读结果表](human-cds-reverse-translation-benchmark.csv)，其中准确率为 0–1 比例。
+All values are evaluation results from this project on the fixed panel, not original paper scores. ReverTra and GEMORNA deployment NLL are computed along their own greedy paths. The unrounded primary results are available in the [machine-readable results table](human-cds-reverse-translation-benchmark.csv), where accuracy is represented as a 0–1 proportion.
 
-### 逐对照差值与不确定性
+### Pairwise differences and uncertainty
 
-差值统一为**本模型 − 对照**。括号内为 **2,000 次按基因配对 bootstrap 的 95% 百分位区间**（种子 `20261227`）。每次有放回地抽取同一批基因用于两模型，保留其所有 CDS，聚合位点计数、命中数和对数损失后重新计算各指标；JSD 由聚合后的两组频数重算。差值从未舍入分数计算。
+All differences are **ours − comparator**. Values in brackets are **95% percentile intervals from 2,000 gene-paired bootstrap resamples** with seed `20261227`. Each resample draws the same set of genes with replacement for both models, retains all CDSs for each sampled gene, aggregates site counts, hits, and log loss, and then recomputes the metrics; JSD is recalculated from the aggregated frequencies. Differences are calculated from unrounded scores.
 
-| 对照 | 准确率差（百分点）↑ | 加权 JSD 差（bit）↓ | 部署 NLL 差（nat/位点）↓ |
+| Comparator | Accuracy difference (percentage points) ↑ | Weighted JSD difference (bit) ↓ | Deployment NLL difference (nat/site) ↓ |
 |---|---:|---:|---:|
 | CodonTransformer | +6.6550 [+5.9241, +7.4871] | −0.079674 [−0.085877, −0.073815] | −0.322512 [−0.346836, −0.297435] |
-| ReverTra（人类适配） | +6.8254 [+6.1993, +7.5796] | −0.041352 [−0.044743, −0.037854] | −0.268964 [−0.287079, −0.250433] |
-| GEMORNA（同义约束独立 greedy） | +11.7541 [+11.0712, +12.5547] | −0.058824 [−0.062569, −0.055013] | −0.415163 [−0.433043, −0.397068] |
+| ReverTra (human-adapted) | +6.8254 [+6.1993, +7.5796] | −0.041352 [−0.044743, −0.037854] | −0.268964 [−0.287079, −0.250433] |
+| GEMORNA (synonymous-constrained independent greedy) | +11.7541 [+11.0712, +12.5547] | −0.058824 [−0.062569, −0.055013] | −0.415163 [−0.433043, −0.397068] |
 
-九个区间均未跨零，但它们是针对固定权重、历史面板和解码策略的逐比较区间，未做多重比较校正，不度量训练种子、同源家族或新数据集上的不确定性。
+None of the nine intervals crosses zero. They are pairwise intervals for fixed weights, the historical panel, and the specified decoding strategies; no multiple-comparison correction was applied, and they do not quantify uncertainty from training seeds, homologous-family overlap, or new datasets.
 
-### 三个对照各自强在哪里
+### Where each comparator is strongest
 
-- **CodonTransformer：最接近的逐位概率对照。** 与本模型一样，它不读取先前生成的密码子，在三个对照中独立解码准确率最高。两者的差距支持本配置在人类面板上的优势，不检验其多物种设计的跨宿主表现。
-- **ReverTra：最强的外部分布与部署概率对照。** 它在三个对照中的 JSD 和部署 NLL 最低；给出天然前缀后，它的条件 NLL 数值更低，但这回答的是已知部分真实 CDS 时的预测问题。
-- **GEMORNA：解码条件最需要限定。** 它与本模型的准确率和部署 NLL 差距最大，但该结果针对同义约束的独立 greedy，并不评价官方采样策略或其论文中的 mRNA 功能目标。
+- **CodonTransformer: the closest per-site probabilistic comparator.** Like our model, it does not read previously generated codons and has the highest independent-decoding accuracy among the three comparators. The gap supports an advantage for our configuration on this human panel; it does not test CodonTransformer's cross-host, multispecies design.
+- **ReverTra: the strongest external distribution and deployment-probability comparator.** It has the lowest JSD and deployment NLL among the three comparators. With a natural prefix, its conditional NLL is lower still, but that answers a different problem in which part of the true CDS is already known.
+- **GEMORNA: the decoding condition requires the strongest qualification.** Its accuracy and deployment-NLL gaps relative to our model are the largest, but the result is specific to synonymous-constrained independent greedy decoding. It is not an evaluation of the official sampling strategy or of the mRNA functional objective in its paper.
 
-### 概率与分布诊断：不另作排名
+### Probability and distribution diagnostics: not additional rankings
 
-- 本模型的基因宏平均准确率为 **57.0953%**（每个基因等权）；PPL 为 **2.674214**，Brier 为 **0.545213**，ECE-10 为 **0.004947**。
-- 准确率分层（仅本模型）：单同义候选位点在约束下为 **100%**；有 2、3、4、6 个同义候选的位点分别为 **68.83%、57.11%、46.79%、38.01%**。总体微准确率不能解释为多候选位点或整条 CDS 的恢复率。
-- 本模型的相邻密码子对 JSD 为 **0.099799 bit**。一阶分布误差降低，不意味着高阶模式已恢复。
-- 若给定额外的**天然前序密码子**（teacher forcing），人类适配 ReverTra 和 GEMORNA 的逐位 NLL 分别为 **0.967765** 和 **1.033430 nat/位点**。ReverTra 此时的数值低于本模型的蛋白条件 NLL **0.983655**，但信息条件已改变，不能与主协议混排行。
+- Our gene-macro-average accuracy is **57.0953%**; PPL is **2.674214**, Brier is **0.545213**, and ECE-10 is **0.004947**.
+- Accuracy stratified by the number of synonymous candidates for our model is **100%** for one-candidate sites and **68.83%, 57.11%, 46.79%, and 38.01%** for sites with 2, 3, 4, and 6 candidates, respectively. Overall micro-accuracy cannot be interpreted as the recovery rate for multi-candidate sites or complete CDSs.
+- Our adjacent-codon-pair JSD is **0.099799 bit**. A reduction in first-order distribution error does not imply that higher-order patterns have been recovered.
+- With an additional **natural preceding codon prefix** under teacher forcing, the per-site NLLs of human-adapted ReverTra and GEMORNA are **0.967765** and **1.033430 nat/site**, respectively. ReverTra is then lower than our protein-conditioned NLL of **0.983655**, but the information condition has changed, so this must not be ranked with the main protocol.
 
-## 5. 组件消融与信息增量
+## 5. Component Ablations and Information Gain
 
-下表只拆解本模型的冻结组件；所有行使用同一历史留出集、同一对神经权重。
+The following table decomposes the frozen components of our model. Every row uses the same historical holdout and the same two neural weights.
 
-| 组件 | 逆翻译微准确率 ↑ | 加权 JSD ↓（bit） | NLL ↓（nat/位点） |
+| Component | Reverse-translation micro-accuracy ↑ | Weighted JSD ↓ (bit) | NLL ↓ (nat/site) |
 |---|---:|---:|---:|
-| 双种子神经集成 | 53.9861% | 0.049116 | 1.001396 |
-| 加温度缩放 | 53.9861% | 0.049116 | 1.001354 |
-| 再加 `fit` 片段统计，仍按概率最大项解码 | 55.4148% | 0.037804 | 0.983655 |
-| 再加硬判决偏置（完整模型） | **55.2426%** | **0.021079** | **0.983655** |
+| Two-seed neural ensemble | 53.9861% | 0.049116 | 1.001396 |
+| Add temperature scaling | 53.9861% | 0.049116 | 1.001354 |
+| Add `fit` fragment statistics, still decode by probability argmax | 55.4148% | 0.037804 | 0.983655 |
+| Add hard-decision bias (full model) | **55.2426%** | **0.021079** | **0.983655** |
 
-双种子神经集成不加片段统计、温度缩放或硬判决偏置时，三项仍优于本次主协议中的三个对照。下表的箭头为**同一双种子神经集成 → 完整模型**，展示本模型内部的变化，不是与外部模型的分层比较。片段统计共命中 **319,137** 个位点（**11.35%**）。
+Without fragment statistics, temperature scaling, or hard-decision bias, the two-seed neural ensemble still outperforms all three comparators in the main protocol. The arrows in the next table describe **the same two-seed neural ensemble → full model** transition; they are internal changes within our model, not a stratified comparison against external models. Fragment statistics matched **319,137 sites (11.35%)**.
 
-| 训练片段证据 | 位点数 | 微准确率 ↑ | 加权 JSD ↓（bit） | NLL ↓（nat/位点） |
+| Training-fragment evidence | Sites | Micro-accuracy ↑ | Weighted JSD ↓ (bit) | NLL ↓ (nat/site) |
 |---|---:|---:|---:|---:|
-| 连续 13 位命中 | 163,743 | 55.5596% → 75.4976% | 0.049121 → 0.000593 | 0.964478 → 0.707437 |
-| 连续 9 位命中 | 79,563 | 56.3742% → 59.5025% | 0.047897 → 0.002603 | 0.970328 → 0.931353 |
-| 间隔 11 位命中 | 75,831 | 56.7064% → 61.9311% | 0.048071 → 0.003174 | 0.956970 → 0.900358 |
-| 无匹配 | 2,493,002 | 53.7238% → 53.5729% | 0.049571 → 0.027992 | 1.006164 → 1.006001 |
+| Contiguous 13-site match | 163,743 | 55.5596% → 75.4976% | 0.049121 → 0.000593 | 0.964478 → 0.707437 |
+| Contiguous 9-site match | 79,563 | 56.3742% → 59.5025% | 0.047897 → 0.002603 | 0.970328 → 0.931353 |
+| Gapped 11-site match | 75,831 | 56.7064% → 61.9311% | 0.048071 → 0.003174 | 0.956970 → 0.900358 |
+| No match | 2,493,002 | 53.7238% → 53.5729% | 0.049571 → 0.027992 | 1.006164 → 1.006001 |
 
-准确率和 NLL 的主要增益集中于命中位点。无匹配时，JSD 降低，但准确率小幅下降，NLL 几乎不变；汇总频率更接近并不等于恢复了更多正确位点。单看最后一步，硬判决偏置在全留出集用 **0.1721 个百分点**的准确率换取更低的一阶 JSD，不改动概率或 NLL。
+The main accuracy and NLL gains are concentrated at matched sites. For unmatched sites, JSD decreases, but accuracy falls slightly and NLL is nearly unchanged; a closer aggregate frequency does not necessarily mean that more individual sites were recovered correctly. Considering only the final step, the hard-decision bias trades **0.1721 percentage points** of accuracy on the full holdout for a lower first-order JSD, without changing probabilities or NLL.
 
-作为敏感性分析，排除在 `fit` 中有完全相同蛋白的 11 个留出基因后，本模型为 **55.2244% / 0.021104 bit / 0.983888 nat/位点**。这不能消除近同源或短片段共享。给温度校准后的神经概率加上训练片段统计，NLL 降低约 **0.017698 nat/位点**（约 **0.02553 bit/位点**的平均对数损失差）。这是固定模型与数据上的预测信息增量，不是对生物学互信息、不可恢复信息的上限或密码子选择因果机制的直接估计。
+As a sensitivity analysis, after excluding the 11 holdout genes with an exactly identical protein in `fit`, our model scores **55.2244% / 0.021104 bit / 0.983888 nat/site**. This does not remove close homologs or shared short fragments. Adding `fit` fragment statistics to the temperature-calibrated neural probabilities reduces NLL by approximately **0.017698 nat/site** (about **0.02553 bit/site** in average log-loss difference). This is predictive information gain on a fixed model and dataset; it is not an upper bound on biological mutual information or irrecoverable information, and it is not a direct estimate of a causal codon-selection mechanism.
 
-## 6. 结论、局限与下一步
+## 6. Conclusions, Limitations, and Next Steps
 
-**结论。** 在固定 RefSeq 历史面板、同义约束且不提供天然前缀的协议下，本模型在天然密码子的逐位恢复、一阶分布保真度和部署概率评分三方面均优于所测的三个对照配置。分布校正和概率建模是不同的作用来源，应分开报告。
+**Conclusion.** Under the fixed RefSeq historical panel, synonymous-codon constraints, and no-natural-prefix protocol, our model outperforms the three evaluated comparator configurations in three dimensions: per-site recovery of natural codons, first-order distribution fidelity, and deployment probabilistic scoring. Distribution calibration and probabilistic modeling contribute through different mechanisms and should be reported separately.
 
-**局限。** 历史留出集不是预先封存的新盲测，按基因拆分也没有隔离同源家族；外部模型未完成预训练重叠核查。外部模型的预训练、宿主适配和长度分块不同，因此横评比较的是所测配置，而非相同训练预算下的纯架构优劣。GEMORNA 的结果依赖本评测的独立 greedy 策略，不是对其发布采样策略的评价。当前报告没有按表达水平、进化保守度或同源关系进行验证，也没有生物功能、呈递或免疫原性实验；因此不能据此声称预测性能反映了进化选择或改善了这些表型。
+**Limitations.** The historical holdout is not a newly sealed blind test, and the gene-level split does not isolate homologous families. Pretraining overlap for the external models has not been fully audited. Their pretraining, host adaptation, and length chunking differ, so this benchmark compares the evaluated configurations rather than pure architectures under equal training budgets. GEMORNA's result depends on the independent greedy strategy used in this evaluation and is not an assessment of its released sampling strategy. This report does not validate expression-level, evolutionary-conservation, or homology-stratified performance, and it contains no biological-function, antigen-presentation, or immunogenicity experiment. Therefore, the reported predictive performance cannot be claimed to reflect evolutionary selection or to improve any of those phenotypes.
 
-**下一步。** 先封存一个按同源家族分组的新盲测集，核查共享蛋白片段和外部预训练暴露，再锁定三项指标、窗口和解码协议。另行收集可追溯的人类基因表达、跨物种保守度/直系同源和功能注释，注明表达数据组织/条件、注释版本和缺失值处理，预先规定分层方式，比较各层的准确率与 NLL/PPL，并报告基因级效应量和区间。当前历史留出集可复用冻结预测作探索性分析，不需重新训练，但不得作为确认性结论；正式验证须基于新家族级盲测集，并按新拆分重新训练、冻结和评估。若要比较天然序列的联合似然或逐位边缘概率，应另行预注册打分条件和归一化，不与这里的部署 NLL 混用。
+**Next steps.** First seal a new blind test set grouped by homologous family, audit shared protein fragments and external pretraining exposure, and then freeze the three metrics, windows, and decoding protocol. Separately collect traceable human gene-expression, cross-species conservation/orthology, and functional annotations. Record tissue and condition for expression data, annotation versions, and missing-value handling; pre-specify strata; compare accuracy and NLL/PPL across strata; and report gene-level effect sizes and intervals. Frozen predictions on the current historical holdout can be reused for exploratory analysis without retraining, but not for confirmatory claims. Formal validation requires retraining, freezing, and evaluation under the new family-level split. If natural-sequence joint likelihood or per-site marginal probability is to be compared, the scoring condition and normalization must be preregistered separately and must not be mixed with deployment NLL here.
 
+## 7. Code, Results, and Reproducibility Materials
 
-## 7. 代码、结果与复现材料
+This repository contains the model implementation, training entry point, scoring implementation, training configuration, core dependencies, and machine-readable results table corresponding to this report. See the repository [README](../README.md) for code entry points and runtime prerequisites.
 
-本仓库包含与报告对应的模型实现、训练入口、评分实现、训练配置、核心依赖和机器可读结果表。代码入口及运行前提见仓库[README](../README.md)。
+To avoid presenting a historical report as a one-click reproducible blind benchmark, this repository **does not include** the original RefSeq CDS file, the locked gene split list, model weights, the frozen evaluation recipe, or cached predictions/weights for external models. Exact reruns require those input files and the corresponding external-model environments. The numbers in this report are results from a completed experiment, not values obtained by rerunning only the current repository.
 
-为避免把历史报告误称为可一键复现的盲测，本仓库**不包含** RefSeq 原始 CDS 文件、锁定的基因拆分清单、模型权重、冻结评估配方或外部模型的缓存预测/权重。精确复算需要这些输入文件与对应版本的外部模型环境；本报告的数值是已完成实验的结果，不是仅凭当前仓库重新运行所得。
+## References and Data Sources
 
-## 参考文献与数据来源
-
-1. NCBI RefSeq. *Homo sapiens* GRCh38.p14, annotation release `GCF_000001405.40-RS_2023_03`. [固定注释归档](https://ftp.ncbi.nlm.nih.gov/genomes/all/annotation_releases/9606/GCF_000001405.40-RS_2023_03/)。
-2. Fallahpour, A. et al. [CodonTransformer: a multispecies codon optimizer using context-aware neural networks](https://doi.org/10.1038/s41467-025-58588-7). *Nature Communications* 16, 3205 (2025). [作者代码](https://github.com/Adibvafa/CodonTransformer) · [发布权重](https://huggingface.co/adibvafa/CodonTransformer)。
-3. Sidi, T., Bahiri-Elitzur, S., Tuller, T. & Kolodny, R. [Predicting gene sequences with AI to study codon usage patterns](https://doi.org/10.1073/pnas.2410003121). *Proceedings of the National Academy of Sciences* 122(1), e2410003121 (2025 年卷期，2024 年 12 月 31 日在线发表)。[作者代码](https://github.com/siditom-cs/ReverTra)。
-4. Zhang, H. et al. [Deep generative models design mRNA sequences with enhanced translational capacity and stability](https://doi.org/10.1126/science.adr8470). *Science* 390(6773), eadr8470 (2025). [作者代码](https://github.com/RainaBio/GEMORNA)。
+1. NCBI RefSeq. *Homo sapiens* GRCh38.p14, annotation release `GCF_000001405.40-RS_2023_03`. [Fixed annotation archive](https://ftp.ncbi.nlm.nih.gov/genomes/all/annotation_releases/9606/GCF_000001405.40-RS_2023_03/).
+2. Fallahpour, A. et al. [CodonTransformer: a multispecies codon optimizer using context-aware neural networks](https://doi.org/10.1038/s41467-025-58588-7). *Nature Communications* 16, 3205 (2025). [Author code](https://github.com/Adibvafa/CodonTransformer) · [Released weights](https://huggingface.co/adibvafa/CodonTransformer).
+3. Sidi, T., Bahiri-Elitzur, S., Tuller, T. & Kolodny, R. [Predicting gene sequences with AI to study codon usage patterns](https://doi.org/10.1073/pnas.2410003121). *Proceedings of the National Academy of Sciences* 122(1), e2410003121 (2025 volume; published online December 31, 2024). [Author code](https://github.com/siditom-cs/ReverTra).
+4. Zhang, H. et al. [Deep generative models design mRNA sequences with enhanced translational capacity and stability](https://doi.org/10.1126/science.adr8470). *Science* 390(6773), eadr8470 (2025). [Author code](https://github.com/RainaBio/GEMORNA).

@@ -12,7 +12,7 @@
 
 ## 当前基准
 
-- **数据面板：** 人类 RefSeq GRCh38.p14；按基因约 90% 开发、10% 留出，完整筛选和拆分方法见[实验报告](docs/human-cds-reverse-translation-benchmark.md)。
+- **数据面板：** 人类 RefSeq GRCh38.p14；按基因约 90% 开发、10% 留出，完整筛选和拆分方法见[英文实验报告（主版本）](docs/human-cds-reverse-translation-benchmark.md)或[中文报告](docs/human-cds-reverse-translation-benchmark.zh.md)。
 - **留出集规模：** 1,931 个基因、4,755 条 CDS、2,812,139 个非终止密码子位点。
 - **模型：** BiLSTM + 四头局部自注意力、CodonTransformer、ReverTra（人类适配）和 GEMORNA。
 - **主指标：** 逆翻译微准确率（越高越好）、按氨基酸位点加权 JSD（越低越好）、部署 NLL（越低越好）。严格定义和各模型结果见报告及[完整精度 CSV](docs/human-cds-reverse-translation-benchmark.csv)。
@@ -34,7 +34,8 @@
 
 ## 文件入口
 
-- [完整实验报告](docs/human-cds-reverse-translation-benchmark.md)：研究背景、数据协议、指标定义、比较结果、局限和计划。
+- [English benchmark report (primary)](docs/human-cds-reverse-translation-benchmark.md)：研究背景、数据协议、指标定义、比较结果、局限和计划。
+- [中文实验报告](docs/human-cds-reverse-translation-benchmark.zh.md)：英文主报告的中文版本。
 - [机器可读结果](docs/human-cds-reverse-translation-benchmark.csv)：四模型主结果的未舍入数值。
 - [AA-CNN/TCN 英文交接文档](docs/AA-CNN-TCN-handoff.en.md)：固定大肠杆菌基线、证据状态和 PNAS/ReverTra 指标边界。
 - [模型结构](cds_audit/sequence_model.py)、[训练入口](cds_audit/__main__.py)、[冻结评估器](cds_audit/v3_eval.py)。
