@@ -1,0 +1,17 @@
+seed: 2026
+embedding_dim: 32
+hidden_dim: 48
+lstm_layers: 2
+attention_heads: 4
+attention_radius: 32
+dropout: 0.20
+learning_rate: 0.0012
+weight_decay: 0.0001
+batch_tokens: 24576
+max_batch_size: 128
+epochs: 8
+patience: 0
+mixed_precision: true
+context_features: true
+recurrent_window: 128
+learning_rate_floor: 0.2

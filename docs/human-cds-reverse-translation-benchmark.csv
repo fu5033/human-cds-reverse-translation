@@ -1,0 +1,5 @@
+model,hard_decoding,probability_conditioning,genes,cds_records,codon_sites,accuracy_fraction,weighted_jsd_bits,deployment_nll_nats_per_site
+BiLSTM + 4-head self-attention,fit-frequency-biased argmax,protein with frozen fit statistics,1931,4755,2812139,0.5524264625610612,0.02107949897651311,0.98365548626904
+CodonTransformer,synonym-constrained argmax,protein and human token with simultaneous codon masking,1931,4755,2812139,0.4858767649821008,0.10075352900322737,1.306167288524292
+ReverTra (human-adapted),synonym-constrained independent greedy,protein and human token with own greedy prefix,1931,4755,2812139,0.48417236843555744,0.06243110005445264,1.252619050524625
+GEMORNA,synonym-constrained independent greedy,protein with own greedy prefix,1931,4755,2812139,0.4348849754581833,0.07990389516721738,1.398818393036798
