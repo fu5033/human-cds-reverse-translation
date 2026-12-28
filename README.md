@@ -26,6 +26,8 @@
 | ReverTra（人类适配） | 48.4172% | 0.062431 | 1.252619 |
 | GEMORNA（同义约束独立 greedy） | 43.4885% | 0.079904 | 1.398818 |
 
+**指标口径与 PNAS 关系：** 逆翻译准确率衡量逐位硬输出命中；加权 JSD 衡量一阶同义密码子频率差异；NLL 衡量天然密码子获得的概率评分，`PPL=exp(NLL)` 是同一评分的另一种表示，不是独立的第四项主指标。PNAS 的 ReverTra 研究还按表达水平分析准确率和 PPL，并将结果用于讨论进化相关的密码子模式；本项目当前没有进行表达、保守度或直系同源分层，因此不把现有分数解释为已经验证的进化预测能力。
+
 **当前结果的优势：** 本模型在这三项主指标上都取得本次比较中的最佳值。相较于该指标上最强的外部对照，准确率高 **6.6550 个百分点**（CodonTransformer），加权 JSD 低 **0.041352 bit**、部署 NLL 低 **0.268964 nat/位点**（后两项均相较 ReverTra）。数值来自本项目在同一历史留出面板上的实测，不是论文原始分数。
 
 **解释边界：** 这说明当前模型配置在本报告规定的数据和推理协议下领先，不等于已证明在任意数据集、陌生同源家族或相同训练预算下都优于其他架构。该留出集曾用于项目历史实验观察，不是新封存盲测集；外部模型的预训练、宿主适配和概率条件也不完全相同。完整限制见[实验报告](docs/human-cds-reverse-translation-benchmark.md)。
@@ -34,6 +36,7 @@
 
 - [完整实验报告](docs/human-cds-reverse-translation-benchmark.md)：研究背景、数据协议、指标定义、比较结果、局限和计划。
 - [机器可读结果](docs/human-cds-reverse-translation-benchmark.csv)：四模型主结果的未舍入数值。
+- [AA-CNN/TCN 英文交接文档](docs/AA-CNN-TCN-handoff.en.md)：固定大肠杆菌基线、证据状态和 PNAS/ReverTra 指标边界。
 - [模型结构](cds_audit/sequence_model.py)、[训练入口](cds_audit/__main__.py)、[冻结评估器](cds_audit/v3_eval.py)。
 - [训练配置](configs/v3-protein-context.yaml)、[依赖清单](requirements.txt)。
 - [当前版本](VERSION)、[版本变更记录](CHANGELOG.md)。
